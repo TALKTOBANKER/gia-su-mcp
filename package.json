@@ -1,0 +1,1 @@
+{"description":"MCP server Gia sư cho VietBot: Toán/Lý/Hóa/Văn/Anh, ký tự đặc biệt đúng, quy trình EduLab","engines":{"node":">=18"},"name":"gia-su-mcp","private":true,"scripts":{"bundle":"bun build src/worker.js --outfile dist/worker-single.js --target=browser","start":"node src/node.mjs","test":"node test/test.mjs"},"type":"module","version":"1.0.0"}

@@ -1,0 +1,6 @@
+name = "gia-su-mcp"
+main = "src/worker.js"
+compatibility_date = "2025-01-01"
+# Đặt khóa bảo vệ (khuyến nghị): wrangler secret put MCP_TOKEN
+# VietBot gắn: https://gia-su-mcp.<tai-khoan>.workers.dev/mcp?token=<MCP_TOKEN>
+# Nếu Manager chỉ nhận SSE: .../sse?token=<MCP_TOKEN>
