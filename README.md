@@ -95,3 +95,16 @@ node src/node.mjs    # rồi POST /mcp initialize, tools/list, tools/call
 Đã kiểm chứng 26/12/2026: 15/15 test đạt; HTTP initialize/tools/call trả
 đúng (Δ=16, nghiệm −1/3, đỉnh I(1; −4)); SSE trả event endpoint.
 Chưa kiểm chứng: gắn thật vào VietBot Manager (cần địa chỉ công khai trước).
+
+## MCP Hub trên Cloudflare (24/7, miễn phí)
+
+- 1 MCP Hub giữ nhiều endpoint VietBot (nhiều agent/môn: Toán, Tiếng Việt/Văn,
+  Tiếng Anh, Khoa học tự nhiên, Lịch sử/Địa lý), tự nối lại khi ngắt.
+- Chạy trên Cloudflare Durable Object gói miễn phí, không tốn phí duy trì.
+- Hạn mức miễn phí khoảng 50.000 câu hỏi/ngày. Hết lượt trong ngày, hub trả lời
+  hẹn mai vào lại, không phát sinh phí.
+- Ghi chú trong app cho học sinh: "Bé được hỏi miễn phí 50 câu mỗi ngày.
+  Hỏi hết 50 câu thì mai bé vào hỏi tiếp nhé!"
+- App Gia sư chỉ cần màn hình hướng dẫn kết nối VietBot + MCP; học sinh úp
+  ảnh/video hỏi bài trong VietBot.
+- Endpoint/token không ghi cứng trong mã, không đưa lên GitHub.
