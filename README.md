@@ -9,7 +9,7 @@ bài biến thể → thuế gợi ý, lỗi A/B/C.
 Không khóa API, không gọi LLM: LLM của VietBot gọi công cụ này để lấy số
 liệu/định dạng đúng rồi giảng. Không dùng khóa Gemini cũ (401), không khóa lộ.
 
-## Công cụ (13)
+## Công cụ (17)
 
 | Công cụ | Việc |
 |---|---|
@@ -26,6 +26,10 @@ liệu/định dạng đúng rồi giảng. Không dùng khóa Gemini cũ (401),
 | `anh_ngu_phap` | Công thức thì + động từ bất quy tắc V1-V2-V3 |
 | `tao_bai_tap` | Bài biến thể chống học vẹt, gợi ý 2 mức, đáp án riêng |
 | `cham_bai_theo_buoc` | Chấm theo bước, lỗi A/B/C, thuế gợi ý |
+| `luu_bo_nho` | Lưu tóm tắt học tập local trên máy khách |
+| `doc_bo_nho` | Đọc tóm tắt học tập đã lưu |
+| `lich_va_gio` | Lịch và giờ Việt Nam |
+| `tao_anh_video` | Chưa gắn AI tạo ảnh/video thật, chỉ gợi ý ý tưởng/prompt |
 
 Prompt sẵn: `gia_su_edulab`. Resource: `giasu://quy-tac-ky-tu`.
 
