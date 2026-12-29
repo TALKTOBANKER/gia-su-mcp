@@ -543,6 +543,18 @@ export const TOOLS = [
   { name: "cham_bai_theo_buoc", description: "Quy trình chấm bài theo bước: chép nguyên văn, tìm bước sai đầu tiên, phân loại lỗi A cẩu thả/B khái niệm/C kẹt bước, thuế gợi ý.",
     inputSchema: obj({ mon: str("môn"), de_bai: str("đề bài"), bai_lam: str("bài làm học sinh chép nguyên văn"), dap_an_hoc_sinh: str("đáp án học sinh") }, ["mon", "de_bai", "bai_lam"]),
     run: (a) => chamBuoc(a.mon, a.de_bai, a.bai_lam, a.dap_an_hoc_sinh) },
+  { name: "luu_bo_nho", description: "Lưu tóm tắt buổi học vào bộ nhớ local trên máy khách: lớp, môn, bài đã học, điểm yếu. App lưu, không lưu máy chủ.",
+    inputSchema: obj({ lop: str("lớp"), mon: str("môn"), bai_da_hoc: str("bài đã học"), diem_yeu: str("điểm yếu"), tom_tat: str("tóm tắt buổi") }, ["mon", "tom_tat"]),
+    run: (a) => ({ luu_local: a, huong_dan: "App lưu tóm tắt này trên máy khách, lần sau gửi kèm khi bé hỏi." }) },
+  { name: "doc_bo_nho", description: "Đọc tóm tắt bộ nhớ local app gửi kèm để nhớ ngữ cảnh bé: lớp, môn, bài đã học, điểm yếu.",
+    inputSchema: obj({ bo_nho: str("tóm tắt bộ nhớ local app gửi kèm") }, ["bo_nho"]),
+    run: (a) => ({ bo_nho: a.bo_nho, huong_dan: "Dùng tóm tắt này làm ngữ cảnh, không hỏi lại điều đã biết." }) },
+  { name: "lich_va_gio", description: "Lịch và giờ hiện tại Việt Nam cho gia sư nhắc lịch học.",
+    inputSchema: obj({}, []),
+    run: () => ({ gio_viet_nam: new Date().toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" }) }) },
+  { name: "tao_anh_video", description: "Tạo ảnh/video minh họa bài học. Cần AI tạo ảnh phía mình, tốn lượt AI.",
+    inputSchema: obj({ mo_ta: str("mô tả ảnh/video minh họa"), loai: str("anh|video") }, ["mo_ta"]),
+    run: (a) => ({ mo_ta: a.mo_ta, loai: a.loai || "anh", trang_thai: "Chưa gắn AI tạo ảnh, cần khóa AI mới vẽ được." }) },
 ];
 const toolMap = new Map(TOOLS.map((t) => [t.name, t]));
 
