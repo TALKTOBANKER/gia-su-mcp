@@ -9,7 +9,15 @@ bài biến thể → thuế gợi ý, lỗi A/B/C.
 Không khóa API, không gọi LLM: LLM của VietBot gọi công cụ này để lấy số
 liệu/định dạng đúng rồi giảng. Không dùng khóa Gemini cũ (401), không khóa lộ.
 
-## Công cụ (17)
+## Hub cho bản web (29/12/2026, Cloudflare hanhcygnus@gmail.com)
+- Worker riêng `gia-su-mcp-web`, bản sao đủ 25 công cụ, endpoint MCP HTTP chuẩn:
+  `https://gia-su-mcp-web.cygnus-gia-su.workers.dev/mcp` (POST JSON-RPC
+  initialize/tools/list/tools/call, CORS cho web, trần body 2,5MB, quota lượt/ngày).
+  Công cụ không giữ secret/không gọi LLM nên web gọi thẳng, không key thô phía khách.
+- Hub VietBot cũ `gia-su-mcp.cygnus-gia-su.workers.dev` giữ nguyên, không đụng.
+- Role Thầy Toto/Titi: xem `ROLE-TOTO-TITI-WEB.md`.
+
+## Công cụ (25)
 
 | Công cụ | Việc |
 |---|---|
@@ -30,6 +38,11 @@ liệu/định dạng đúng rồi giảng. Không dùng khóa Gemini cũ (401),
 | `doc_bo_nho` | Đọc tóm tắt học tập đã lưu |
 | `lich_va_gio` | Lịch và giờ Việt Nam |
 | `tao_anh_video` | Chưa gắn AI tạo ảnh/video thật, chỉ gợi ý ý tưởng/prompt |
+| `tao_mini_game` | Mini game theo KHUNG đã test (chạm đáp án đúng/gợi ý từng bước/điểm sao): nhận lớp, môn, chủ đề, nội dung + ảnh tài liệu (jpeg/png/webp, nén ≤1,5MB, cạnh dài ≤1600px), trả prompt khung + dữ liệu game chuẩn cho Gemini chỉ điền câu hỏi/đáp án đúng lớp-môn; chặn lệch lớp, cấm cắt ảnh bài thành mảnh, ảnh quá lớn báo nén trước thay vì lỗi HTTP 400 |
+| `tao_mini_game_tu_anh` | Khung mini game từ ảnh, HTML offline |
+| `luu_game_thiet_bi` | Thư viện mini game trên thiết bị |
+| `cai_dat_gio_hoc` / `cong_phut_thuong` / `xin_them_gio` / `bao_cao_ngay` | Quản lý giờ học, phút thưởng, xin thêm giờ, báo cáo ngày (phụ huynh trong app) |
+| `thong_dich_vien` | Thông dịch hai chiều Việt-Anh cho Titi/Gemini, phụ đề chính thức, giấu thinking |
 
 Prompt sẵn: `gia_su_edulab`. Resource: `giasu://quy-tac-ky-tu`.
 
@@ -91,7 +104,7 @@ Chọn 1 đường, đều miễn phí:
 ## Test cục bộ
 
 ```bash
-node test/test.mjs   # 15 test: bậc hai, đồ thị, Lý, Hóa, định dạng, RPC
+node test/test.mjs   # 20 test: bậc hai, đồ thị, Lý, Hóa, định dạng, RPC, mini game khung + ảnh tài liệu
 node test/ws.test.mjs # 8 test websocket client với mock VietBot cục bộ
 node src/node.mjs    # rồi POST /mcp initialize, tools/list, tools/call
 ```
