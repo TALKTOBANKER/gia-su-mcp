@@ -499,6 +499,155 @@ export function huongDanEduLab(mon, lop) {
   };
 }
 
+// ---------- Mini game theo khung đã test (Gemini chỉ điền nội dung) ----------
+// Khung quyết định cách chơi/bố cục/điểm; Gemini đọc prompt + ảnh tài liệu qua
+// MCP rồi chỉ điền câu hỏi/đáp án/gợi ý đúng lớp-môn. Cấm tự nghĩ cách chơi,
+// cấm cắt ảnh bài thành mảnh làm đáp án, cấm lệch lớp.
+export const ANH_TAI_LIEU_GIOI_HAN_BYTE = 1500000; // mục tiêu sau nén phía app
+const MIME_ANH = { "image/jpeg": "jpeg", "image/jpg": "jpeg", "image/png": "png", "image/webp": "webp" };
+function lopTuVanBan(text) {
+  const s = String(text || "");
+  const found = new Set();
+  for (const re of [/(?:lớp|lop|class)\s*(\d{1,2})\b/gi,
+                    /(?:toán|toan|văn|van|anh|lý|ly|hóa|hoa|sinh|sử|su|địa|dia|khoa học)\s+(\d{1,2})\b/gi]) {
+    for (const m of s.matchAll(re)) { const n = Number(m[1]); if (n >= 1 && n <= 12) found.add(n); }
+  }
+  return [...found];
+}
+function phanTichAnhTaiLieu(anh) {
+  if (!anh) return null;
+  if (typeof anh !== "object") throw new Error("anh_tai_lieu phải là object {mime_type, du_lieu_base64|data_url, ten_file, dung_luong_byte, noi_dung_trich}");
+  let mime = String(anh.mime_type || anh.mimeType || "").toLowerCase().trim();
+  let b64 = String(anh.du_lieu_base64 || anh.data_base64 || anh.data || "").replace(/\s/g, "");
+  const dataUrl = String(anh.data_url || "");
+  if (dataUrl) {
+    const m = /^data:([^;,]+);base64,(.*)$/s.exec(dataUrl);
+    if (!m) throw new Error("data_url ảnh phải dạng data:image/jpeg;base64,... (jpeg/png/webp)");
+    mime = mime || m[1].toLowerCase(); b64 = b64 || m[2].replace(/\s/g, "");
+  }
+  const declared = Number(anh.dung_luong_byte || anh.size_bytes || 0) || null;
+  if (!mime && anh.ten_file) {
+    const ext = String(anh.ten_file).toLowerCase().split(".").pop();
+    mime = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp" }[ext] || "";
+  }
+  if (!MIME_ANH[mime]) throw new Error(`Định dạng ảnh chưa nhận: ${mime || "thiếu mime_type"}. Chỉ nhận image/jpeg, image/png, image/webp.`);
+  let byteThuc = declared;
+  if (b64) {
+    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(b64) || b64.length % 4 === 1)
+      throw new Error("du_lieu_base64 của ảnh không hợp lệ; app nén/chuyển lại JPEG rồi gửi.");
+    const padding = b64.endsWith("==") ? 2 : b64.endsWith("=") ? 1 : 0;
+    byteThuc = Math.floor(b64.length * 3 / 4) - padding;
+    // kiểm magic bytes từ đầu base64, không giải mã cả ảnh lớn
+    let head = "";
+    try { head = atob(b64.slice(0, 64)); } catch { throw new Error("du_lieu_base64 của ảnh không giải mã được."); }
+    const b = [...head].map((c) => c.charCodeAt(0));
+    const dungLoai = MIME_ANH[mime] === "jpeg" ? (b[0] === 0xff && b[1] === 0xd8)
+      : MIME_ANH[mime] === "png" ? (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47)
+      : (head.slice(0, 4) === "RIFF" && head.slice(8, 12) === "WEBP");
+    if (!dungLoai) throw new Error(`Nội dung ảnh không khớp mime_type ${mime}; app kiểm tra/chuyển lại định dạng trước khi gửi.`);
+  }
+  const quaLon = (byteThuc || 0) > ANH_TAI_LIEU_GIOI_HAN_BYTE;
+  return {
+    ten_file: anh.ten_file || null, mime_type: mime === "image/jpg" ? "image/jpeg" : mime,
+    dung_luong_byte: byteThuc, dung_luong_mb: byteThuc ? Math.round(byteThuc / 10485.76) / 100 : null,
+    gioi_han_byte: ANH_TAI_LIEU_GIOI_HAN_BYTE,
+    trang_thai: !b64 ? "chua_co_du_lieu_anh" : quaLon ? "can_nen_truoc_khi_gui_gemini" : "san_sang_gui_gemini",
+    // ảnh quá lớn: KHÔNG trả base64 ngược ra (tránh lặp lỗi HTTP 400 phía Gemini/app)
+    _mcp_image: b64 && !quaLon ? { data: b64, mimeType: mime === "image/jpg" ? "image/jpeg" : mime } : null,
+    huong_dan_nen: quaLon
+      ? "App nén ảnh trước khi gọi lại: cạnh dài tối đa 1600px, JPEG chất lượng khoảng 80, mục tiêu ≤1,5 MB, giữ chữ đọc rõ; không gửi nguyên file lớn lên Gemini."
+      : "Ảnh trong giới hạn; gửi nguyên ảnh cho Gemini đọc, không cắt thành mảnh.",
+    noi_dung_trich: anh.noi_dung_trich ? String(anh.noi_dung_trich).slice(0, 8000) : null,
+  };
+}
+const KHUNG_MINI_GAME = {
+  cham_dap_an_dung: { ten: "Chạm đáp án đúng", cach_choi: "Mỗi lượt 1 câu hỏi rõ ràng, 4 đáp án lớn xếp lưới 2×2, bé chạm 1 đáp án." },
+  goi_y_tung_buoc: { ten: "Gợi ý từng bước", cach_choi: "Mỗi lượt 1 câu hỏi, bí thì mở gợi ý mức 1 rồi mức 2, vẫn chạm đáp án lớn để trả lời." },
+  diem_sao: { ten: "Điểm và sao", cach_choi: "Đúng cộng điểm, chuỗi đúng liên tiếp nhận sao; sai hiện gợi ý rồi cho chạm lại 1 lần." },
+};
+export function taoMiniGame(a = {}) {
+  const lop = Number(String(a.lop || "").replace(/\D/g, ""));
+  if (!lop || lop < 1 || lop > 12) throw new Error("lop phải là lớp 1-12, ví dụ \"10\"");
+  const mon = String(a.mon || "").trim();
+  if (!mon) throw new Error("Thiếu mon (môn học)");
+  const khungKey = a.dang_khung || "cham_dap_an_dung";
+  const khung = KHUNG_MINI_GAME[khungKey];
+  if (!khung) throw new Error("dang_khung: " + Object.keys(KHUNG_MINI_GAME).join(" | "));
+  const anh = phanTichAnhTaiLieu(a.anh_tai_lieu);
+  const noiDung = String(a.noi_dung || "").slice(0, 8000);
+  const moTaAnh = String(a.mo_ta_anh || "").slice(0, 2000);
+  if (!noiDung && !moTaAnh && !anh) throw new Error("Cần ít nhất một trong: noi_dung, mo_ta_anh, anh_tai_lieu");
+  const soCau = Math.min(Math.max(parseInt(a.so_cau) || 6, 3), 10);
+  // chống lệch lớp: nội dung/ảnh ghi lớp khác lớp đã chọn thì dừng, hỏi xác nhận
+  const lopTrongNoiDung = [...new Set([...lopTuVanBan(a.chu_de), ...lopTuVanBan(noiDung),
+    ...lopTuVanBan(moTaAnh), ...lopTuVanBan(anh && anh.noi_dung_trich)])];
+  const lech = lopTrongNoiDung.filter((n) => n !== lop);
+  const khungChuan = {
+    dang_khung: khungKey, ten_khung: khung.ten, cach_choi: khung.cach_choi,
+    lop, mon, chu_de: a.chu_de || null, so_cau: soCau,
+    bo_cuc: { cau_hoi: "chữ lớn, tối đa 2 dòng, hiện trọn câu", dap_an: "4 ô lớn lưới 2×2",
+      kich_thuoc_cham_toi_thieu_dp: 56, co_chu_dap_an_toi_thieu_sp: 20,
+      anh_tai_lieu: "hiện nguyên ảnh phía trên câu hỏi khi cần, bấm để phóng to; TUYỆT ĐỐI không cắt ảnh thành mảnh/ô đáp án" },
+    diem_sao: { dung: "+10 điểm", dung_khong_goi_y: "+2 sao", dung_sau_goi_y: "+1 sao", sai: "hiện gợi ý, chạm lại 1 lần, không trừ điểm" },
+    goi_y: "2 mức: mức 1 hướng nghĩ, mức 2 công thức/bước đầu; không lộ đáp án trong gợi ý",
+    am_thanh: "đúng/sai có tiếng ngắn, tắt được; đọc câu hỏi bằng giọng nói khi bé bấm loa",
+    kiem_tra_truoc_khi_cho_choi: ["Đúng lớp/môn đã chọn", "Mọi đáp án chạm được, không tràn màn hình dọc/ngang",
+      "Chơi hết 1 lượt, điểm/sao cộng đúng", "Ảnh nguyên vẹn, chữ trong ảnh đọc rõ"],
+  };
+  if (lech.length) {
+    return { trang_thai: "can_xac_nhan_lop", lop_da_chon: lop, lop_trong_noi_dung: lopTrongNoiDung,
+      loi: `Nội dung/ảnh thuộc lớp ${lech.join(", ")} nhưng đang chọn lớp ${lop}. Dừng tạo game, hỏi xác nhận lớp đúng rồi gọi lại; không tự đổi lớp, không trộn nội dung hai lớp.`,
+      khung_game: khungChuan, anh_tai_lieu: anh && { ...anh, _mcp_image: undefined } };
+  }
+  // câu hỏi Gemini đã điền sẵn (nếu có) thì kiểm chuẩn ngay tại MCP
+  let cauHoiChuan = null;
+  if (Array.isArray(a.cau_hoi) && a.cau_hoi.length) {
+    cauHoiChuan = a.cau_hoi.slice(0, soCau).map((q, i) => {
+      const dapAn = (q.dap_an || []).map((x) => String(x).trim()).filter(Boolean);
+      if (!q.cau_hoi || dapAn.length < 2 || dapAn.length > 4)
+        throw new Error(`cau_hoi[${i}]: cần câu hỏi rõ + 2-4 đáp án lớn dễ chạm`);
+      if (new Set(dapAn).size !== dapAn.length) throw new Error(`cau_hoi[${i}]: đáp án trùng nhau`);
+      const dung = Number.isInteger(q.dap_an_dung) ? q.dap_an_dung : dapAn.indexOf(String(q.dap_an_dung || "").trim());
+      if (dung < 0 || dung >= dapAn.length) throw new Error(`cau_hoi[${i}]: dap_an_dung không nằm trong dap_an`);
+      return { cau_hoi: String(q.cau_hoi).trim(), dap_an: dapAn, dap_an_dung: dung,
+        goi_y: [String(q.goi_y_1 || q.goi_y?.[0] || "Nghĩ lại định nghĩa/công thức của bài nhé."),
+                String(q.goi_y_2 || q.goi_y?.[1] || "Làm bước đầu tiên rồi so với các đáp án.")],
+        giai_thich: String(q.giai_thich || "") };
+    });
+  }
+  const promptKhung = [
+    `Bạn là bộ điền nội dung cho mini game học tập lớp ${lop}, môn ${mon}${a.chu_de ? ", chủ đề " + a.chu_de : ""}.`,
+    "KHUNG GAME ĐÃ CỐ ĐỊNH, bạn KHÔNG được tự nghĩ cách chơi/bố cục khác:",
+    `- ${khung.cach_choi} Đáp án là ô chữ lớn dễ chạm (tối thiểu 56dp, chữ tối thiểu 20sp), không phải mảnh ảnh cắt ra.`,
+    "- Điểm/sao: đúng +10 điểm; đúng không gợi ý +2 sao; đúng sau gợi ý +1 sao; sai hiện gợi ý, chạm lại 1 lần.",
+    "- Mỗi câu có gợi ý 2 mức không lộ đáp án và 1 câu giải thích ngắn sau khi trả lời.",
+    anh ? "- Đọc ảnh tài liệu đính kèm, trích đúng nội dung bài trong ảnh; ảnh hiện nguyên vẹn trong game, tuyệt đối không cắt ảnh thành 4 ô/ mảnh." : "",
+    `- Nội dung phải đúng lớp ${lop} môn ${mon}; nếu tài liệu thuộc lớp khác, dừng và báo lệch lớp, không trộn lớp.`,
+    noiDung ? `Nội dung bài: ${noiDung}` : "",
+    moTaAnh ? `Mô tả ảnh: ${moTaAnh}` : "",
+    anh && anh.noi_dung_trich ? `Chữ trích từ ảnh tài liệu: ${anh.noi_dung_trich}` : "",
+    `Trả về DUY NHẤT JSON đúng schema sau, ${soCau} câu, không thêm chữ ngoài JSON:`,
+    `{"lop":${lop},"mon":${JSON.stringify(mon)},"chu_de":"...","cau_hoi":[{"cau_hoi":"...","dap_an":["...","...","...","..."],"dap_an_dung":0,"goi_y":["...","..."],"giai_thich":"..."}]}`,
+    "Đáp án nhiễu phải hợp lí cùng dạng với đáp án đúng; ký tự đặc biệt viết đúng unicode (x², √, ≤, Δ, H₂SO₄).",
+  ].filter(Boolean).join("\n");
+  const out = {
+    trang_thai: anh && anh.trang_thai === "can_nen_truoc_khi_gui_gemini" ? "can_nen_anh_truoc" : "san_sang",
+    khung_game: khungChuan,
+    anh_tai_lieu: anh ? { ten_file: anh.ten_file, mime_type: anh.mime_type, dung_luong_byte: anh.dung_luong_byte,
+      dung_luong_mb: anh.dung_luong_mb, gioi_han_byte: anh.gioi_han_byte, trang_thai: anh.trang_thai,
+      huong_dan_nen: anh.huong_dan_nen } : null,
+    prompt_khung_cho_gemini: promptKhung,
+    du_lieu_game_chuan: cauHoiChuan
+      ? { lop, mon, chu_de: a.chu_de || null, dang_khung: khungKey, cau_hoi: cauHoiChuan }
+      : { lop, mon, chu_de: a.chu_de || null, dang_khung: khungKey, cau_hoi: [],
+          ghi_chu: "Gemini điền cau_hoi theo prompt_khung_cho_gemini rồi app dựng đúng khung_game; hoặc gọi lại tao_mini_game kèm cau_hoi để MCP kiểm chuẩn." },
+    cam: ["Gemini tự nghĩ cách chơi khác khung", "Cắt ảnh bài thành mảnh làm ô đáp án",
+      "Nội dung lệch lớp/môn", "Đáp án nhỏ khó chạm hoặc chữ tràn màn hình", "Gửi ảnh nguyên file quá lớn lên Gemini"],
+  };
+  if (anh && anh._mcp_image) out._mcp_image = anh._mcp_image;
+  return out;
+}
+
 // ---------- Đăng ký công cụ MCP ----------
 const obj = (props, required = []) => ({ type: "object", properties: props, required, additionalProperties: false });
 const str = (description) => ({ type: "string", description });
@@ -555,6 +704,43 @@ export const TOOLS = [
   { name: "tao_anh_video", description: "Tạo ảnh/video minh họa bài học. Cần AI tạo ảnh phía mình, tốn lượt AI.",
     inputSchema: obj({ mo_ta: str("mô tả ảnh/video minh họa"), loai: str("anh|video") }, ["mo_ta"]),
     run: (a) => ({ mo_ta: a.mo_ta, loai: a.loai || "anh", trang_thai: "Chưa gắn AI tạo ảnh, cần khóa AI mới vẽ được." }) },
+  { name: "tao_mini_game_tu_anh", description: "Tạo mini game từ ảnh: nhận câu lệnh, lớp/môn, dạng game; trả khung HTML chơi offline và bước kiểm tra. Skill ẩn trong app.",
+    inputSchema: obj({ cau_lenh: str("câu lệnh bé/phụ huynh"), lop: str("lớp"), mon: str("môn"), dang_game: str("ghep_cap|cham_dung|xep_hinh|do_vui") }, ["cau_lenh"]),
+    run: (a) => ({ cau_lenh: a.cau_lenh, lop: a.lop || "", mon: a.mon || "", dang_game: a.dang_game || "ghep_cap", dau_ra: "1 file HTML tự chứa chơi offline, ảnh gốc giữ nguyên không đổi màu", kiem_tra: ["Mở được", "Bấm mọi nút", "Chơi hết 1 lượt", "Không tràn màn hình", "Lưu thư viện thiết bị"] }) },
+  { name: "tao_mini_game", description: "Tạo mini game theo KHUNG đã test sẵn (chạm đáp án đúng/gợi ý từng bước/điểm sao): nhận lớp, môn, chủ đề, nội dung bài và/hoặc ảnh tài liệu (jpeg/png/webp, nén ≤1,5MB), trả prompt khung + dữ liệu game chuẩn để Gemini chỉ điền câu hỏi/đáp án đúng lớp-môn. Cấm Gemini tự nghĩ cách chơi, cấm cắt ảnh bài thành mảnh, chặn lệch lớp và ảnh quá lớn gây HTTP 400.",
+    inputSchema: obj({
+      lop: str("lớp 1-12, ví dụ \"10\""), mon: str("môn: Toán/Văn/Anh/Lý/Hóa..."),
+      chu_de: str("chủ đề bài học"), noi_dung: str("nội dung bài học (chữ)"),
+      mo_ta_anh: str("mô tả ảnh tài liệu nếu không gửi ảnh"),
+      anh_tai_lieu: { type: "object", description: "Ảnh chụp bài/tài liệu: {mime_type, du_lieu_base64 hoặc data_url, ten_file, dung_luong_byte, noi_dung_trich}. App nén cạnh dài ≤1600px, JPEG ~80, ≤1,5MB trước khi gửi; ảnh lớn hơn MCP báo can_nen_anh_truoc, không đẩy nguyên file lên Gemini.",
+        properties: { mime_type: str("image/jpeg|image/png|image/webp"), du_lieu_base64: str("base64 ảnh đã nén"),
+          data_url: str("data:image/jpeg;base64,..."), ten_file: str("tên file ảnh"),
+          dung_luong_byte: num("dung lượng file gốc"), noi_dung_trich: str("chữ đã trích từ ảnh nếu có") },
+        additionalProperties: false },
+      dang_khung: str("cham_dap_an_dung|goi_y_tung_buoc|diem_sao"),
+      so_cau: num("số câu 3-10, mặc định 6"),
+      cau_hoi: { type: "array", description: "Câu hỏi Gemini đã điền để MCP kiểm chuẩn: [{cau_hoi, dap_an[2-4], dap_an_dung (chỉ số hoặc chữ), goi_y[2], giai_thich}]",
+        items: { type: "object", additionalProperties: true } },
+    }, ["lop", "mon"]),
+    run: (a) => taoMiniGame(a) },
+  { name: "luu_game_thiet_bi", description: "Lưu/liệt kê/chơi lại/xóa mini game trong thư viện thiết bị.",
+    inputSchema: obj({ hanh_dong: str("luu|liet_ke|choi_lai|xoa"), ten_game: str("tên game") }, ["hanh_dong"]),
+    run: (a) => ({ hanh_dong: a.hanh_dong, ten_game: a.ten_game || "", huong_dan: "App lưu HTML, ảnh thu nhỏ, câu lệnh, ngày tạo trên thiết bị; bé xóa được." }) },
+  { name: "cai_dat_gio_hoc", description: "Cài đặt quản lý giờ học: giờ học, hạn mức xem phim, phút thưởng, giờ đi ngủ. Phụ huynh PIN.",
+    inputSchema: obj({ gio_hoc_phut: num("phút học"), xem_phim_phut: num("phút xem phim"), cong_phut: num("phút thưởng"), gio_di_ngu: str("giờ đi ngủ") }, []),
+    run: (a) => ({ gio_hoc_phut: a.gio_hoc_phut || 30, xem_phim_phut: a.xem_phim_phut || 25, cong_phut: a.cong_phut || 10, gio_di_ngu: a.gio_di_ngu || "21:00", huong_dan: "Phụ huynh đặt PIN từ đầu, bé không thấy cài đặt." }) },
+  { name: "cong_phut_thuong", description: "Bé hoàn thành bài thì cộng phút xem phim và ghi nhật ký.",
+    inputSchema: obj({ phut_cong: num("phút cộng"), bai_da_hoc: str("bài đã học") }, ["phut_cong"]),
+    run: (a) => ({ phut_cong: a.phut_cong, bai_da_hoc: a.bai_da_hoc || "", thong_bao: `Giỏi lắm! Bé được cộng ${a.phut_cong} phút xem phim.` }) },
+  { name: "xin_them_gio", description: "Bé xin thêm phút, tạo yêu cầu gửi sang app Gia Sư vai trò Phụ huynh nút Duyệt/Từ chối, không qua Zalo.",
+    inputSchema: obj({ phut_xin: num("phút xin thêm"), ly_do: str("lý do") }, ["phut_xin"]),
+    run: (a) => ({ phut_xin: a.phut_xin, ly_do: a.ly_do || "", the_phu_huynh: { tieu_de: `Bé xin thêm ${a.phut_xin} phút xem phim`, nut: ["Duyệt", "Từ chối", "Báo cáo"] } }) },
+  { name: "bao_cao_ngay", description: "Báo cáo ngày trong app Gia Sư vai trò Phụ huynh: phút học, phút xem phim, phút thưởng còn lại, không qua Zalo.",
+    inputSchema: obj({ phut_hoc: num("phút học"), phut_xem: num("phút xem"), phut_con_lai: num("phút còn lại") }, []),
+    run: (a) => ({ phut_hoc: a.phut_hoc || 0, phut_xem: a.phut_xem || 0, phut_con_lai: a.phut_con_lai || 0, bao_cao: `Hôm nay bé học ${a.phut_hoc || 0} phút, xem phim ${a.phut_xem || 0} phút, còn ${a.phut_con_lai || 0} phút.` }) },
+  { name: "thong_dich_vien", description: "Thông dịch viên hai chiều cho Titi/Gemini: bé nói tiếng Việt, cô trả lời tiếng Anh kèm phụ đề Việt; bé nói tiếng Anh, cô sửa và dịch Việt. Hỏi đáp song song 2 ngôn ngữ, chen ngang được, chỉ hiện phụ đề chính thức, giấu thinking.",
+    inputSchema: obj({ ngon_ngu_be: str("vi|en"), ngon_ngu_dich: str("en|vi"), che_do: str("luyen_noi|thong_dich|hoi_dap") }, []),
+    run: (a) => ({ ngon_ngu_be: a.ngon_ngu_be || "vi", ngon_ngu_dich: a.ngon_ngu_dich || "en", che_do: a.che_do || "luyen_noi", quy_tac: ["Phụ đề hai chiều Việt-Anh trên cùng khung chat", "Câu ngắn 2-3 câu, một câu hỏi mỗi lượt", "Bé chen ngang thì dừng và nghe câu mới", "Sửa lỗi cuối lượt, lưu cụm từ sai", "Giấu thinking, chỉ hiện transcription chính thức"] }) },
 ];
 const toolMap = new Map(TOOLS.map((t) => [t.name, t]));
 
@@ -595,7 +781,11 @@ export function handleRpc(msg) {
         if (!tool) return rpcResult(id, { content: [{ type: "text", text: `Không có công cụ: ${params && params.name}` }], isError: true });
         try {
           const out = tool.run((params && params.arguments) || {});
-          return rpcResult(id, { content: [{ type: "text", text: JSON.stringify(out, null, 2) }], structuredContent: out, isError: false });
+          const { _mcp_image, ...clean } = out || {};
+          const content = [{ type: "text", text: JSON.stringify(clean, null, 2) }];
+          // ảnh tài liệu đi kèm dạng image content để Gemini/client đọc trực tiếp
+          if (_mcp_image) content.push({ type: "image", data: _mcp_image.data, mimeType: _mcp_image.mimeType });
+          return rpcResult(id, { content, structuredContent: clean, isError: false });
         } catch (e) {
           return rpcResult(id, { content: [{ type: "text", text: "Lỗi: " + e.message }], isError: true });
         }
